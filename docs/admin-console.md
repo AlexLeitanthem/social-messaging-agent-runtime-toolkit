@@ -140,6 +140,8 @@ alerts), and a set of quick links to AWS observability consoles (CloudWatch logs
 metrics, and alarms; X-Ray; Lambda; CodeBuild). Settings are stored in the
 console's DynamoDB settings table.
 
+Settings shows a saved Slack webhook URL as `********`: saving the form keeps it, typing the whole new URL replaces it, and clearing the field removes it. Nothing reads the notification settings yet ([#73](https://github.com/awslabs/social-messaging-agent-runtime-toolkit/issues/73)).
+
 ---
 
 ## Stack Detail Tabs
