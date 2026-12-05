@@ -8,6 +8,9 @@ console does not send back is removed from the function. The client is a real
 botocore client under a Stubber, so botocore checks both the stubbed
 GetFunctionConfiguration response and the UpdateFunctionConfiguration request
 against the service model.
+
+A name that is not one of the stack's own Lambdas is refused before any Lambda
+call.
 """
 
 from __future__ import annotations
@@ -106,3 +109,80 @@ def test_an_unknown_stack_is_404_and_calls_no_lambda(monkeypatch):
     assert resp["statusCode"] == 404
     assert json.loads(resp["body"]) == {"error": "Stack not found"}
     assert client.method_calls == []
+
+
+# Names that are not one of the stack's Lambda names.
+REFUSED = [
+    "",
+    "Webhook",
+    "WEBHOOK",
+    " webhook",
+    "webhook ",
+    "webhook\n",
+    "webhooks",
+    "notifications",
+    "x-webhook",
+    "helper-webhook",
+    "webhook-webhook",
+    "webhoo",
+    "scheduler",  # the registry entry has no features.scheduler
+]
+
+
+@pytest.mark.parametrize("name", REFUSED)
+def test_a_name_outside_the_stack_lambdas_is_refused_before_any_call(
+    monkeypatch, name
+):
+    from routes import ops
+
+    client = MagicMock()
+    monkeypatch.setattr(ops, "lambda_client", client)
+    _registry(monkeypatch, REGISTRY)
+
+    resp = ops.handle_restart_lambda({"id": "bot-dev", "lambda_name": name}, {})
+
+    assert resp["statusCode"] == 400
+    assert json.loads(resp["body"]) == {"error": "Invalid Lambda name"}
+    assert client.method_calls == []
+
+
+def test_an_unknown_stack_is_404_before_the_name_is_checked(monkeypatch):
+    from routes import ops
+
+    client = MagicMock()
+    monkeypatch.setattr(ops, "lambda_client", client)
+    _registry(monkeypatch, None)
+
+    resp = ops.handle_restart_lambda({"id": "nope", "lambda_name": "x-webhook"}, {})
+
+    assert resp["statusCode"] == 404
+    assert json.loads(resp["body"]) == {"error": "Stack not found"}
+    assert client.method_calls == []
+
+
+@pytest.mark.parametrize(
+    ("features", "status"),
+    [({"scheduler": True}, 200), ({"scheduler": False}, 400), (None, 400)],
+)
+def test_the_scheduler_restarts_only_on_a_stack_that_has_it(
+    monkeypatch, features, status
+):
+    from routes import ops
+
+    client = MagicMock()
+    client.get_function_configuration.return_value = {
+        "Environment": {"Variables": {}}
+    }
+    monkeypatch.setattr(ops, "lambda_client", client)
+    config = {**REGISTRY, "features": features} if features is not None else REGISTRY
+    _registry(monkeypatch, config)
+
+    resp = ops.handle_restart_lambda({"id": "bot-dev", "lambda_name": "scheduler"}, {})
+
+    assert resp["statusCode"] == status
+    if status == 200:
+        client.get_function_configuration.assert_called_once_with(
+            FunctionName="dev-bot-scheduler"
+        )
+    else:
+        assert client.method_calls == []
