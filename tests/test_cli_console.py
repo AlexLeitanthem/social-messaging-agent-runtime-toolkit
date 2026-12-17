@@ -206,7 +206,7 @@ def test_deploy_runs_make_ui_deploys_steps_in_order(packaged, work, capsys):
         "-input=false",
         "-reconfigure",
         f"-backend-config=bucket={bucket}",
-        "-backend-config=key=socialagent-admin-console/dev/terraform.tfstate",
+        "-backend-config=key=socialagent-admin-console/smart-admin-dev/terraform.tfstate",
         "-backend-config=region=us-east-1",
         "-backend-config=encrypt=true",
         "-backend-config=use_lockfile=true",
@@ -432,12 +432,19 @@ def test_state_settings_from_the_yaml(packaged, work):
 
 
 @pytest.mark.parametrize("env", ["dev", "staging", "prod"])
-def test_the_default_state_key_names_the_environment(tmp_path, env):
+@pytest.mark.parametrize("project", ["smart-admin", "other-admin"])
+def test_the_default_state_key_names_the_console(tmp_path, env, project):
+    # Every console resource is named <environment>-<project_name>, so two
+    # consoles in one environment and one bucket need two keys.
     path = tmp_path / f"socialagent-console.{env}.yaml"
-    path.write_text(_YAML.replace("environment: dev", f"environment: {env}"))
+    path.write_text(
+        _YAML.replace("environment: dev", f"environment: {env}").replace(
+            "project_name: smart-admin", f"project_name: {project}"
+        )
+    )
     config = console_cmd.load_config(path, env)
-    assert (
-        config["state"]["key"] == f"socialagent-admin-console/{env}/terraform.tfstate"
+    assert config["state"]["key"] == (
+        f"socialagent-admin-console/{project}-{env}/terraform.tfstate"
     )
 
 

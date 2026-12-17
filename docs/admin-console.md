@@ -267,7 +267,7 @@ tags:                      # optional
   team: messaging
 state:
   bucket: socialagent-terraform-state-123456789012-dev
-  key: socialagent-admin-console/dev/terraform.tfstate   # default: socialagent-admin-console/<environment>/terraform.tfstate
+  key: socialagent-admin-console/socialagent-admin-dev/terraform.tfstate   # default: socialagent-admin-console/<project_name>-<environment>/terraform.tfstate
   region: us-east-1        # default: aws_region
   use_lockfile: true       # the default
 ```
@@ -277,14 +277,16 @@ Then:
 ```bash
 socialagent console plan --env dev       # init and plan; builds nothing
 socialagent console deploy --env dev     # apply, build the UI, upload, invalidate
-socialagent console destroy --env dev    # Terraform asks to confirm unless --yes
+socialagent console destroy --env dev    # Terraform asks to confirm unless --yes; stops at the settings table (see below)
 ```
 
 The file's name is not `socialagent.<env>.yaml`'s pattern on purpose: that one marks a stack project, so a console's YAML beside a stack's never turns its directory into one.
 
+`destroy` stops at the console's DynamoDB settings table, whose deletion protection is on and which the YAML does not turn off: turn it off by hand (`aws dynamodb update-table --table-name <environment>-<project_name>-settings --no-deletion-protection-enabled`) and run `destroy` again. The table's items are deleted with it.
+
 `deploy` shows the plan and asks before it applies; `--yes` applies without asking. It needs a terminal for the question otherwise. The second apply, which uploads the built UI, does not ask, as in `make ui-deploy`. The command prints the console's URL at the end.
 
-The backend's build, `modules/api/.build/package`, stays on the machine that ran the last apply. On any other machine, or after the copy is deleted, `plan` and `deploy` say so and build it again (`-replace=module.api.null_resource.backend_deps`), and `destroy` plans with a stand-in it deletes afterwards, so each command works from a machine that never deployed the console. On a machine without the UI's `dist/` yet, the first apply also deletes the UI's files from the bucket and the second uploads the new ones, so the console serves no UI for the minute in between; the copy keeps `dist/` afterwards, so later deploys from that machine do not.
+The backend's build, `modules/api/.build/package`, stays on the machine that ran the last apply. On any other machine, or after the copy is deleted, `plan` and `deploy` say so and build it again (`-replace=module.api.null_resource.backend_deps`), and `destroy` plans with a stand-in it deletes afterwards, so each command works from a machine that never deployed the console. On a machine without the UI's `dist/` yet, the first apply also deletes the UI's files from the bucket and the second uploads the new ones, so the console serves no UI for the minute in between; the copy keeps `dist/` afterwards, so later deploys of the same environment from that machine do not. `dist/` is one directory for every environment, though: a `--env prod` deploy after a `--env dev` one uploads dev's build in its first apply, and if the UI build or the second apply then fails, prod serves dev's build until a deploy succeeds.
 
 Outside a checkout the CLI copies the console it ships into `.socialagent/console/` and runs Terraform and npm there; that copy is managed by the CLI and refreshed when the CLI's copy changes, so edits there are overwritten. A refresh keeps Terraform's local files, the backend build, `node_modules/` and `dist/`. The variables the YAML sets go to `.socialagent/console.<env>.tfvars.json` and Terraform's data directory is `.socialagent/console-terraform/<env>/`; `.socialagent/` is ignored by git. Inside a SMART checkout the command runs the checkout's `socialagent-admin-console/` instead, and `--tf-dir <dir>/infra-terraform` runs a console of your own, with `backend/` and the UI beside it.
 

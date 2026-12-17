@@ -263,7 +263,11 @@ def main() -> None:
     for name, text in (
         ("deploy", "Apply, build and upload the UI, invalidate the CDN cache"),
         ("plan", "Show the Terraform plan only; build and change nothing"),
-        ("destroy", "Tear down the admin console (Terraform asks unless --yes)"),
+        (
+            "destroy",
+            "Tear down the admin console (Terraform asks unless --yes); stops at"
+            " the settings table while its deletion protection is on",
+        ),
     ):
         p = console_sub.add_parser(name, help=text)
         p.add_argument(

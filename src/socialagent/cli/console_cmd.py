@@ -46,9 +46,11 @@ from socialagent.cli._deploy import _confirm, _require_approval_source
 from socialagent.cli._errors import CONSOLE_ENVIRONMENTS, CliError, ConfigError
 from socialagent.cli._runner import Runner, require_on_path, run
 
-# One key per environment, so two consoles sharing a state bucket never share
-# a state.
-DEFAULT_STATE_KEY = "socialagent-admin-console/{environment}/terraform.tfstate"
+# One key per console (every resource is named <environment>-<project_name>),
+# so two consoles sharing a state bucket never share a state.
+DEFAULT_STATE_KEY = (
+    "socialagent-admin-console/{project_name}-{environment}/terraform.tfstate"
+)
 # The backend's build, which the api module's null_resource writes and its
 # archive_file reads (modules/api/main.tf).
 BACKEND_BUILD = Path("modules", "api", ".build", "package")
@@ -258,7 +260,9 @@ def load_config(path: Path, env: str) -> dict[str, Any]:
         )
     _text(path, state, "bucket", "state.")
     state = {
-        "key": DEFAULT_STATE_KEY.format(environment=environment),
+        "key": DEFAULT_STATE_KEY.format(
+            project_name=data["project_name"], environment=environment
+        ),
         "region": data["aws_region"],
         "use_lockfile": True,
         **state,
