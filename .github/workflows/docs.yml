@@ -2,24 +2,29 @@
 # SPDX-License-Identifier: Apache-2.0
 
 # Builds the documentation site (site/, Astro Starlight over docs/) on every
-# pull request that touches it. The build fails on a broken internal link or
-# anchor (starlight-links-validator).
+# pull request and every push to main. The build fails on a broken internal
+# link or anchor (starlight-links-validator) and on a link to a repository file
+# that does not exist (prepare-content). No `paths:` filter, so `build site`
+# can be a required check: a filtered workflow never reports on a pull request
+# that skips it.
 name: Docs
 
 on:
   pull_request:
-    paths:
-      - "docs/**"
-      - "site/**"
-      - ".github/workflows/docs.yml"
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+env:
+  ASTRO_TELEMETRY_DISABLED: "1"
+
 concurrency:
-  group: docs-${{ github.ref }}
-  cancel-in-progress: true
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # As in ci.yml: a newer push cancels a pull request's run, but runs on main queue.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:

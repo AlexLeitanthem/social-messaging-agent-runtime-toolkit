@@ -3,9 +3,11 @@ import starlight from "@astrojs/starlight";
 import starlightLinksValidator from "starlight-links-validator";
 import mermaid from "astro-mermaid";
 
+// SITE_URL and SITE_BASE build a preview hosted elsewhere; scripts/prepare-content.mjs
+// reads SITE_BASE too, so the page links match.
 export default defineConfig({
-  site: "https://awslabs.github.io",
-  base: "/social-messaging-agent-runtime-toolkit",
+  site: process.env.SITE_URL || "https://awslabs.github.io",
+  base: process.env.SITE_BASE || "/social-messaging-agent-runtime-toolkit",
   integrations: [
     // Client-side Mermaid: renders the ```mermaid fences in docs/ unchanged, with no
     // headless browser at build time. Must come before Starlight so it sees the fences first.
@@ -36,7 +38,7 @@ export default defineConfig({
             "admin-console",
           ],
         },
-        { label: "Reference", items: ["configuration", "c4-diagrams"] },
+        { label: "Reference", items: ["configuration", { label: "Cost calculator", link: "/cost-calculator/" }, "c4-diagrams"] },
         { label: "Security", items: ["threat-model", "data-flows"] },
         {
           label: "Decisions",

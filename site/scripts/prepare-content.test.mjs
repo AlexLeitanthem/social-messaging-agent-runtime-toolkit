@@ -28,6 +28,11 @@ test("links outside docs/ become GitHub URLs", () => {
   assert.equal(rewriteTarget("../infra-terraform/", "state.md"), `${REPO_URL}/tree/main/infra-terraform`);
 });
 
+test("a link to a repository file that does not exist is an error", () => {
+  assert.throws(() => rewriteTarget("../NO-SUCH-FILE.md", "state.md"), /NO-SUCH-FILE\.md is not in the repository/);
+  assert.throws(() => rewriteTarget("../infra-terraform/no-such-dir/", "state.md"), /is not in the repository/);
+});
+
 test("absolute, in-page and mailto links are untouched", () => {
   for (const t of ["https://example.com/x.md", "#section", "mailto:a@b.c"]) assert.equal(rewriteTarget(t, "state.md"), t);
 });

@@ -1,12 +1,15 @@
 // Generates the Starlight content collection from the repository's docs/ directory,
 // so the Markdown stays the single source of truth and nothing under
 // src/content/docs is edited by hand.
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync, cpSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const REPO_URL = "https://github.com/awslabs/social-messaging-agent-runtime-toolkit";
-export const BASE = "/social-messaging-agent-runtime-toolkit";
+export const DEFAULT_BASE = "/social-messaging-agent-runtime-toolkit";
+// SITE_BASE builds the same site under another path, for a preview hosted
+// somewhere other than GitHub Pages. astro.config.mjs reads the same variable.
+export const BASE = (process.env.SITE_BASE || DEFAULT_BASE).replace(/\/$/, "");
 
 const siteRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const repoRoot = path.resolve(siteRoot, "..");
@@ -67,7 +70,12 @@ export function rewriteTarget(target, fromRel, repo = repoRoot) {
     const slug = slugFor(resolved.slice("docs/".length));
     return `${BASE}/${slug ? `${slug}/` : ""}${suffix}`;
   }
-  const isDir = existsSync(path.join(repo, resolved)) && statSync(path.join(repo, resolved)).isDirectory();
+  // The link validator checks only site pages, so a link to a missing repository
+  // file would otherwise build green and 404 on GitHub.
+  if (!existsSync(path.join(repo, resolved))) {
+    throw new Error(`docs/${fromRel} links to ${filePart}, but ${resolved} is not in the repository`);
+  }
+  const isDir = statSync(path.join(repo, resolved)).isDirectory();
   return `${REPO_URL}/${isDir ? "tree" : "blob"}/main/${resolved.replace(/\/$/, "")}${suffix}`;
 }
 
@@ -118,7 +126,9 @@ export function main() {
     mkdirSync(path.dirname(dest), { recursive: true });
     writeFileSync(dest, convertPage(readFileSync(path.join(docsDir, rel), "utf8"), rel));
   }
-  cpSync(path.join(siteRoot, "home.mdx"), path.join(outDir, "index.mdx"));
+  // home.mdx names the GitHub Pages base in its links; a preview build swaps in its own.
+  const home = readFileSync(path.join(siteRoot, "home.mdx"), "utf8").replaceAll(`${DEFAULT_BASE}/`, `${BASE}/`);
+  writeFileSync(path.join(outDir, "index.mdx"), home);
   console.log(`prepare-content: wrote ${pages.length + 1} pages to ${path.relative(repoRoot, outDir)}`);
 }
 
