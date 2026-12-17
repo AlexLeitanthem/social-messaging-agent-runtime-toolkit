@@ -257,7 +257,7 @@ def main() -> None:
     # socialagent console
     p_console = sub.add_parser(
         "console",
-        help="Deploy, plan or destroy the admin console from socialagent.console.<env>.yaml",
+        help="Deploy, plan or destroy the admin console from socialagent-console.<env>.yaml",
     )
     console_sub = p_console.add_subparsers(dest="console_command")
     for name, text in (
@@ -270,7 +270,7 @@ def main() -> None:
             "--env",
             default="dev",
             choices=CONSOLE_ENVIRONMENTS,
-            help="Which socialagent.console.<env>.yaml to read (default: dev)",
+            help="Which socialagent-console.<env>.yaml to read (default: dev)",
         )
         if name != "plan":
             p.add_argument(

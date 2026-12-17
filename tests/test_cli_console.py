@@ -19,7 +19,7 @@ from pathlib import Path
 
 import pytest
 
-from socialagent.cli import _infra, console_cmd
+from socialagent.cli import _infra, _project, console_cmd
 from socialagent.cli._errors import CliError, ConfigError
 from socialagent.cli._runner import Result
 
@@ -100,7 +100,7 @@ def work(tmp_path, monkeypatch) -> Path:
     """A directory outside any checkout holding the console's YAML, as cwd."""
     path = tmp_path / "work" / "admin"
     path.mkdir(parents=True)
-    (path / "socialagent.console.dev.yaml").write_text(_YAML)
+    (path / "socialagent-console.dev.yaml").write_text(_YAML)
     monkeypatch.chdir(path)
     return path
 
@@ -180,7 +180,7 @@ def test_deploy_runs_make_ui_deploys_steps_in_order(packaged, work, capsys):
         "terraform output cognito_client_id",
         "terraform output cognito_identity_pool_id",
         "terraform output api_url",
-        "npm ci",
+        "npm ci --ignore-scripts",
         "npm run build",
         "terraform apply",
         "terraform output cloudfront_distribution_id",
@@ -206,7 +206,7 @@ def test_deploy_runs_make_ui_deploys_steps_in_order(packaged, work, capsys):
         "-input=false",
         "-reconfigure",
         f"-backend-config=bucket={bucket}",
-        "-backend-config=key=socialagent-admin-console/terraform.tfstate",
+        "-backend-config=key=socialagent-admin-console/dev/terraform.tfstate",
         "-backend-config=region=us-east-1",
         "-backend-config=encrypt=true",
         "-backend-config=use_lockfile=true",
@@ -222,6 +222,8 @@ def test_deploy_runs_make_ui_deploys_steps_in_order(packaged, work, capsys):
         "plan",
         "-input=false",
         *variables,
+        # A first deploy from this machine: no backend build here yet.
+        "-replace=module.api.null_resource.backend_deps",
         f"-out={plan_file}",
     ]
     # The confirmed plan is what applies; the file, which holds state, is gone.
@@ -238,7 +240,7 @@ def test_deploy_runs_make_ui_deploys_steps_in_order(packaged, work, capsys):
         "shared_runtime_bucket": "socialagent-runtime-123456789012",
     }
 
-    _, ci = runner.call("npm ci")
+    _, ci = runner.call("npm ci --ignore-scripts")
     assert ci["cwd"] == copy
     _, build = runner.call("npm run build")
     assert build["cwd"] == copy
@@ -268,7 +270,7 @@ def test_each_deploy_invalidates_with_a_new_caller_reference(packaged, work):
 
 
 def test_the_ui_is_built_for_the_yaml_region(packaged, work):
-    (work / "socialagent.console.dev.yaml").write_text(
+    (work / "socialagent-console.dev.yaml").write_text(
         _YAML.replace("us-east-1", "eu-west-1")
     )
     runner = FakeRunner()
@@ -327,6 +329,80 @@ def test_destroy_passes_the_same_variables(packaged, work, monkeypatch, yes):
     assert ("-auto-approve" in destroy) is yes
 
 
+def _build_backend(work: Path) -> Path:
+    """The backend's build in the copy, as an earlier apply on this machine leaves it."""
+    copy = console_cmd.resolve_console(work)
+    _write(copy.backend_build, {"handler.py": "built\n"})
+    return copy.backend_build
+
+
+@pytest.mark.parametrize("command", ["plan", "deploy"])
+def test_a_backend_build_on_this_machine_is_not_built_again(packaged, work, command):
+    _build_backend(work)
+    runner = FakeRunner()
+    if command == "plan":
+        console_cmd.plan(_args(), runner=runner)
+    else:
+        console_cmd.deploy(_args(), runner=runner, cloudfront=FakeCloudFront())
+    assert not [a for a in runner.call("terraform plan")[0] if a.startswith("-replace")]
+
+
+def test_plan_without_the_backend_build_builds_it_again(packaged, work, capsys):
+    runner = FakeRunner()
+    console_cmd.plan(_args(), runner=runner)
+    assert (
+        "-replace=module.api.null_resource.backend_deps"
+        in (runner.call("terraform plan")[0])
+    )
+    assert "builds it again" in capsys.readouterr().out
+
+
+class _StandInRunner(FakeRunner):
+    """Records what the backend build holds when Terraform destroys."""
+
+    def __init__(self, build: Path):
+        super().__init__()
+        self.build = build
+        self.seen: list[str] = []
+
+    def __call__(self, cmd, **kw):
+        if cmd[2] == "destroy":
+            self.seen = sorted(p.name for p in self.build.iterdir())
+        return super().__call__(cmd, **kw)
+
+
+def test_destroy_without_the_backend_build_plans_with_a_stand_in(packaged, work):
+    console = console_cmd.resolve_console(work)
+    runner = _StandInRunner(console.backend_build)
+    console_cmd.destroy(_args(), runner=runner)
+    # The archive had a file to read, and the stand-in is gone, so a later
+    # deploy from here still builds the backend.
+    assert runner.seen == [".socialagent-destroy"]
+    assert list(console.backend_build.iterdir()) == []
+    assert not console.backend_built()
+
+
+def test_destroy_removes_the_stand_in_when_terraform_fails(packaged, work):
+    console = console_cmd.resolve_console(work)
+
+    def failing(cmd, **kw):
+        if cmd[2] == "destroy":
+            raise CliError("terraform destroy failed")
+        return Result(0)
+
+    with pytest.raises(CliError):
+        console_cmd.destroy(_args(), runner=failing)
+    assert list(console.backend_build.iterdir()) == []
+
+
+def test_destroy_with_the_backend_build_leaves_it_as_it_is(packaged, work):
+    build = _build_backend(work)
+    runner = _StandInRunner(build)
+    console_cmd.destroy(_args(), runner=runner)
+    assert runner.seen == ["handler.py"]
+    assert (build / "handler.py").read_text() == "built\n"
+
+
 def test_destroy_without_yes_needs_a_terminal(packaged, work, monkeypatch):
     monkeypatch.setattr("sys.stdin", open("/dev/null"))  # noqa: SIM115
     runner = FakeRunner()
@@ -336,7 +412,7 @@ def test_destroy_without_yes_needs_a_terminal(packaged, work, monkeypatch):
 
 
 def test_state_settings_from_the_yaml(packaged, work):
-    (work / "socialagent.console.dev.yaml").write_text(
+    (work / "socialagent-console.dev.yaml").write_text(
         _YAML
         + "  key: admin/console.tfstate\n  region: us-west-2\n  use_lockfile: false\n"
         + "tags:\n  team: messaging\n"
@@ -355,10 +431,27 @@ def test_state_settings_from_the_yaml(packaged, work):
 # ── the YAML ─────────────────────────────────────────────────────────────────
 
 
+@pytest.mark.parametrize("env", ["dev", "staging", "prod"])
+def test_the_default_state_key_names_the_environment(tmp_path, env):
+    path = tmp_path / f"socialagent-console.{env}.yaml"
+    path.write_text(_YAML.replace("environment: dev", f"environment: {env}"))
+    config = console_cmd.load_config(path, env)
+    assert (
+        config["state"]["key"] == f"socialagent-admin-console/{env}/terraform.tfstate"
+    )
+
+
+def test_the_consoles_yaml_does_not_mark_a_stack_project(work):
+    # `socialagent.*.yaml` marks a stack project (for `config`, `dev`,
+    # `recipe add`...); the console's YAML beside nothing else is not one.
+    assert console_cmd.config_path(work, "dev").is_file()
+    assert not _project._is_project(work)
+
+
 def test_a_missing_yaml_is_named(packaged, work):
-    (work / "socialagent.console.dev.yaml").unlink()
+    (work / "socialagent-console.dev.yaml").unlink()
     runner = FakeRunner()
-    with pytest.raises(ConfigError, match=r"socialagent\.console\.dev\.yaml not found"):
+    with pytest.raises(ConfigError, match=r"socialagent-console\.dev\.yaml not found"):
         console_cmd.plan(argparse.Namespace(env="dev", tf_dir=""), runner=runner)
     assert runner.calls == []
     assert not (work / ".socialagent").exists()
@@ -394,12 +487,12 @@ def test_a_missing_yaml_is_named(packaged, work):
     ],
 )
 def test_invalid_yaml_is_refused_before_anything_runs(packaged, work, edit, message):
-    path = work / "socialagent.console.dev.yaml"
+    path = work / "socialagent-console.dev.yaml"
     path.write_text(edit(_YAML))
     runner = FakeRunner()
     with pytest.raises(ConfigError, match=message) as exc:
         console_cmd.plan(argparse.Namespace(env="dev", tf_dir=""), runner=runner)
-    assert "socialagent.console.dev.yaml" in str(exc.value)
+    assert "socialagent-console.dev.yaml" in str(exc.value)
     assert runner.calls == []
 
 
@@ -433,7 +526,7 @@ def test_deploy_checks_its_programs_before_anything_else(
     bin_dir = tmp_path / "bin"
     _stubs(bin_dir, *present, node=node)
     monkeypatch.setenv("PATH", str(bin_dir))
-    (work / "socialagent.console.dev.yaml").unlink()
+    (work / "socialagent-console.dev.yaml").unlink()
     with pytest.raises(CliError, match=message) as exc:
         console_cmd.deploy(_args())
     if "node" not in present or node != "v22.12.0":
@@ -585,7 +678,7 @@ def test_a_deploy_from_the_checkout_builds_the_checkouts_console(
 ):
     console = _checkout_at(tmp_path / "repo")
     monkeypatch.chdir(tmp_path / "repo")
-    (tmp_path / "repo" / "socialagent.console.dev.yaml").write_text(_YAML)
+    (tmp_path / "repo" / "socialagent-console.dev.yaml").write_text(_YAML)
     runner = FakeRunner()
     console_cmd.deploy(_args(), runner=runner, cloudfront=FakeCloudFront())
     plan, _ = runner.call("terraform plan")

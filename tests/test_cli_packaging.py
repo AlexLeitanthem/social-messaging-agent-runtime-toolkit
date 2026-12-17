@@ -701,7 +701,7 @@ def test_pip_installed_cli_runs_its_own_console(installed_cli: Path, tmp_path: P
     """
     work = tmp_path / "work"
     work.mkdir()
-    (work / "socialagent.console.dev.yaml").write_text(
+    (work / "socialagent-console.dev.yaml").write_text(
         textwrap.dedent(
             """\
             project_name: smart-admin

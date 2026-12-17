@@ -137,7 +137,8 @@ jobs:
           node-version: "22"
           cache: npm
           cache-dependency-path: socialagent-admin-console/package-lock.json
-      - run: npm ci
+      # As `socialagent console deploy` installs it: no package's install script runs.
+      - run: npm ci --ignore-scripts
       # Test and build share one job so npm ci is paid once.
       - run: npm run test
       - run: npm run build

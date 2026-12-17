@@ -128,7 +128,7 @@ socialagent destroy [--env] [--yes]
 socialagent status [--env] [--refresh]
 socialagent secrets set <name> [--key k]... [--from-file f]
 socialagent runtime status|update [--yes] [--force]   # compare / replace the vendored socialagent_runtime/
-socialagent console deploy|plan|destroy [--env dev|staging|prod] [--yes] [--tf-dir]   # the admin console, from socialagent.console.<env>.yaml
+socialagent console deploy|plan|destroy [--env dev|staging|prod] [--yes] [--tf-dir]   # the admin console, from socialagent-console.<env>.yaml
 socialagent --version
 ```
 

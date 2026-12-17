@@ -4,8 +4,9 @@
 """``socialagent console deploy|plan|destroy`` — the admin console, without a checkout.
 
 ``make ui-deploy`` runs these steps from a checkout; this command runs the
-same ones from a pip install, from one input: ``socialagent.console.<env>.yaml``
-in the current directory.
+same ones from a pip install, from one input: ``socialagent-console.<env>.yaml``
+in the current directory. The name is outside ``socialagent.*.yaml``, the
+glob that marks a stack project, so the file does not make its directory one.
 
 - **Variables**: written to ``.socialagent/console.<env>.tfvars.json``, plus
   ``backend_dir`` and ``build_dir`` on the command line, so the Terraform builds
@@ -45,7 +46,13 @@ from socialagent.cli._deploy import _confirm, _require_approval_source
 from socialagent.cli._errors import CONSOLE_ENVIRONMENTS, CliError, ConfigError
 from socialagent.cli._runner import Runner, require_on_path, run
 
-DEFAULT_STATE_KEY = "socialagent-admin-console/terraform.tfstate"
+# One key per environment, so two consoles sharing a state bucket never share
+# a state.
+DEFAULT_STATE_KEY = "socialagent-admin-console/{environment}/terraform.tfstate"
+# The backend's build, which the api module's null_resource writes and its
+# archive_file reads (modules/api/main.tf).
+BACKEND_BUILD = Path("modules", "api", ".build", "package")
+BACKEND_BUILD_RESOURCE = "module.api.null_resource.backend_deps"
 # package.json's `engines` (Vite 7): 22.12 is the first 22.x it runs on.
 NODE_MINIMUM = (22, 12)
 
@@ -131,6 +138,14 @@ class Console:
     def dist_dir(self) -> Path:
         return self.root / "dist"
 
+    @property
+    def backend_build(self) -> Path:
+        return self.tf_dir / BACKEND_BUILD
+
+    def backend_built(self) -> bool:
+        """Whether the backend's build is here: every build copies handler.py in."""
+        return (self.backend_build / "handler.py").is_file()
+
 
 def resolve_console(work_dir: Path, tf_dir: str = "") -> Console:
     """``--tf-dir``, else the checkout's console, else this CLI's copy in *work_dir*."""
@@ -172,7 +187,7 @@ _STATE_KEYS = {"bucket", "key", "region", "use_lockfile"}
 
 
 def config_path(work_dir: Path, env: str) -> Path:
-    return work_dir / f"socialagent.console.{env}.yaml"
+    return work_dir / f"socialagent-console.{env}.yaml"
 
 
 def _text(path: Path, data: dict[str, Any], key: str, where: str = "") -> str:
@@ -243,7 +258,7 @@ def load_config(path: Path, env: str) -> dict[str, Any]:
         )
     _text(path, state, "bucket", "state.")
     state = {
-        "key": DEFAULT_STATE_KEY,
+        "key": DEFAULT_STATE_KEY.format(environment=environment),
         "region": data["aws_region"],
         "use_lockfile": True,
         **state,
@@ -402,6 +417,21 @@ def _init(job: Job, runner: Runner) -> None:
     )
 
 
+def _rebuild_backend(job: Job) -> list[str]:
+    """``-replace`` of the backend's build when it is missing here, else nothing.
+
+    The build lives only on the machine that ran the last apply. Elsewhere (a
+    new machine, CI, a deleted copy) state says the build ran, so Terraform
+    would not run it again, and its archive_file fails on the missing
+    directory. Replacing the build runs it again and makes the archive wait
+    for it.
+    """
+    if job.console.backend_built():
+        return []
+    print("The backend's build is not on this machine; this run builds it again.")
+    return [f"-replace={BACKEND_BUILD_RESOURCE}"]
+
+
 def _output(job: Job, runner: Runner, name: str) -> str:
     return runner(
         job.tf("output", "-raw", name), env=job.env(), capture=True
@@ -443,7 +473,13 @@ def deploy(args: Any, runner: Runner = run, cloudfront: Any = None) -> None:
     plan_file.touch(mode=0o600)
     try:
         runner(
-            job.tf("plan", "-input=false", *job.variables(), f"-out={plan_file}"),
+            job.tf(
+                "plan",
+                "-input=false",
+                *job.variables(),
+                *_rebuild_backend(job),
+                f"-out={plan_file}",
+            ),
             env=env,
         )
         if not args.yes and not _confirm("Apply this plan?"):
@@ -462,7 +498,9 @@ def deploy(args: Any, runner: Runner = run, cloudfront: Any = None) -> None:
         "VITE_AWS_REGION": job.config["aws_region"],
         "VITE_API_URL": _output(job, runner, "api_url") + "api",
     }
-    runner(["npm", "ci"], cwd=job.console.ui_dir)
+    # The build needs no package's install script (Vite loads esbuild's binary
+    # from its platform package), so none runs on the deployer's machine.
+    runner(["npm", "ci", "--ignore-scripts"], cwd=job.console.ui_dir)
     runner(["npm", "run", "build"], cwd=job.console.ui_dir, env=build_env)
 
     print("── 3/4: uploading the UI")
@@ -482,7 +520,10 @@ def plan(args: Any, runner: Runner = run) -> None:
         preflight("console plan", build=False)
     job = _prepare(args)
     _init(job, runner)
-    runner(job.tf("plan", "-input=false", *job.variables()), env=job.env())
+    runner(
+        job.tf("plan", "-input=false", *job.variables(), *_rebuild_backend(job)),
+        env=job.env(),
+    )
 
 
 def destroy(args: Any, runner: Runner = run) -> None:
@@ -495,5 +536,18 @@ def destroy(args: Any, runner: Runner = run) -> None:
     cmd = job.tf("destroy", *job.variables())
     if args.yes:
         cmd += ["-auto-approve", "-input=false"]
-    runner(cmd, env=job.env())
+    # A destroy plan reads the backend's archive too, and cannot -replace the
+    # build. The archive of a stand-in file lets it plan; nothing uploads it,
+    # since the function is destroyed, and the stand-in goes afterwards, so a
+    # later deploy still sees no build here and builds it.
+    stand_in = None
+    if not job.console.backend_built():
+        job.console.backend_build.mkdir(parents=True, exist_ok=True)
+        stand_in = job.console.backend_build / ".socialagent-destroy"
+        stand_in.write_text("A stand-in for the backend's build, for a destroy.\n")
+    try:
+        runner(cmd, env=job.env())
+    finally:
+        if stand_in is not None:
+            stand_in.unlink(missing_ok=True)
     print("✓ Admin console destroyed")
