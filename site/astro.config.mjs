@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightLinksValidator from "starlight-links-validator";
@@ -11,9 +12,19 @@ export default defineConfig({
   integrations: [
     // Client-side Mermaid: renders the ```mermaid fences in docs/ unchanged, with no
     // headless browser at build time. Must come before Starlight so it sees the fences first.
-    mermaid({ autoTheme: true }),
+    // useMaxWidth off: a large diagram keeps its size and scrolls, rather than
+    // shrinking its text until it cannot be read.
+    mermaid({ autoTheme: true, mermaidConfig: { flowchart: { useMaxWidth: false } } }),
     starlight({
       title: "SMART",
+      customCss: ["./src/styles/custom.css"],
+      head: [
+        {
+          // See src/scrolling-regions.js.
+          tag: "script",
+          content: readFileSync(new URL("./src/scrolling-regions.js", import.meta.url), "utf8"),
+        },
+      ],
       description: "Social Messaging Agent Runtime Toolkit: build WhatsApp chatbots on AWS.",
       social: [
         { icon: "github", label: "GitHub", href: "https://github.com/awslabs/social-messaging-agent-runtime-toolkit" },

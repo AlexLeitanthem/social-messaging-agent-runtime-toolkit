@@ -33,15 +33,16 @@ const first = presets.flows[presetNames[0]];
       </div>
       <p class="hint" id="preset-note">{first.note}</p>
       <table>
-        <tr><td>Model calls per conversation</td><td><input id="tk-calls" type="number" min="0" step="1" value={first.calls} /></td><td class="hint">A reply that uses tools takes several calls.</td></tr>
-        <tr><td>Input tokens per call</td><td><input id="tk-in" type="number" min="0" step="100" value={first.inputPerCall} /></td><td class="hint">On average over the conversation.</td></tr>
-        <tr><td>Output tokens per call</td><td><input id="tk-out" type="number" min="0" step="10" value={first.outputPerCall} /></td><td class="hint">Reply text, tool calls and any reasoning.</td></tr>
-        <tr><td>Input read from the prompt cache (%)</td><td><input id="tk-cache" type="number" min="0" max="100" step="5" value="0" /></td><td class="hint">0 means caching off, as in SMART's blueprints. Above 0, the rest of the input is billed as cache writes (1.25×) and the cached part as reads (0.1×).</td></tr>
+        <tr><td><label for="tk-calls">Model calls per conversation</label></td><td><input id="tk-calls" type="number" min="0" step="1" value={first.calls} /></td><td class="hint">A reply that uses tools takes several calls.</td></tr>
+        <tr><td><label for="tk-in">Input tokens per call</label></td><td><input id="tk-in" type="number" min="0" step="100" value={first.inputPerCall} /></td><td class="hint">On average over the conversation.</td></tr>
+        <tr><td><label for="tk-out">Output tokens per call</label></td><td><input id="tk-out" type="number" min="0" step="10" value={first.outputPerCall} /></td><td class="hint">Reply text, tool calls and any reasoning.</td></tr>
+        <tr><td><label for="tk-cache">Input read from the prompt cache (%)</label></td><td><input id="tk-cache" type="number" min="0" max="100" step="5" value="0" /></td><td class="hint">0 means caching off, as in SMART's blueprints. Above 0, the rest of the input is billed as cache writes (1.25×) and the cached part as reads (0.1×).</td></tr>
       </table>
     </section>
 
     <section>
       <h2>Model</h2>
+      <label for="model" class="sr-only">Model</label>
       <select id="model">
         {presets.models.map((m, i) => (
           <option value={`${m.input},${m.output}`} selected={i === 0}>{m.label}</option>
@@ -49,8 +50,8 @@ const first = presets.flows[presetNames[0]];
         <option value="">Another model: enter its prices</option>
       </select>
       <table>
-        <tr><td>Input price ($ per 1M tokens)</td><td><input id="price-in" type="number" step="0.01" value={presets.models[0].input} /></td></tr>
-        <tr><td>Output price ($ per 1M tokens)</td><td><input id="price-out" type="number" step="0.01" value={presets.models[0].output} /></td></tr>
+        <tr><td><label for="price-in">Input price ($ per 1M tokens)</label></td><td><input id="price-in" type="number" step="0.01" value={presets.models[0].input} /></td></tr>
+        <tr><td><label for="price-out">Output price ($ per 1M tokens)</label></td><td><input id="price-out" type="number" step="0.01" value={presets.models[0].output} /></td></tr>
       </table>
       <p class="hint">The presets were measured with {presets.measuredModel}. Another model splits text into a different number of tokens, so its counts differ too. <a href="https://aws.amazon.com/bedrock/pricing/">Bedrock pricing</a></p>
     </section>
@@ -58,12 +59,12 @@ const first = presets.flows[presetNames[0]];
     <section>
       <h2>WhatsApp messages</h2>
       <table>
-        <tr><td>Messages from the user</td><td><input id="wa-in" type="number" min="0" step="1" value={first.inbound} /></td><td class="hint">The preset counts one per user turn.</td></tr>
-        <tr><td>Replies inside the 24-hour window</td><td><input id="wa-out" type="number" min="0" step="1" value={first.outbound} /></td><td class="hint">SMART may split a long reply or send interactive messages separately.</td></tr>
-        <tr><td>Template messages</td><td><input id="wa-tpl" type="number" min="0" step="1" value="0" /></td><td class="hint">Reminders and other messages outside the window.</td></tr>
-        <tr><td>AWS fee, inbound ($)</td><td><input id="wa-fee-in" type="number" step="0.001" value={presets.whatsapp.awsInbound} /></td></tr>
-        <tr><td>AWS fee, outbound ($)</td><td><input id="wa-fee-out" type="number" step="0.001" value={presets.whatsapp.awsOutbound} /></td></tr>
-        <tr><td>Meta fee per template ($)</td><td><input id="wa-meta-tpl" type="number" step="0.0001" value="0" /></td><td class="hint">Depends on the recipient's country and the template category; see AWS's Meta fee table.</td></tr>
+        <tr><td><label for="wa-in">Messages from the user</label></td><td><input id="wa-in" type="number" min="0" step="1" value={first.inbound} /></td><td class="hint">The preset counts one per user turn.</td></tr>
+        <tr><td><label for="wa-out">Replies inside the 24-hour window</label></td><td><input id="wa-out" type="number" min="0" step="1" value={first.outbound} /></td><td class="hint">SMART may split a long reply or send interactive messages separately.</td></tr>
+        <tr><td><label for="wa-tpl">Template messages</label></td><td><input id="wa-tpl" type="number" min="0" step="1" value="0" /></td><td class="hint">Reminders and other messages outside the window.</td></tr>
+        <tr><td><label for="wa-fee-in">AWS fee, inbound ($)</label></td><td><input id="wa-fee-in" type="number" step="0.001" value={presets.whatsapp.awsInbound} /></td></tr>
+        <tr><td><label for="wa-fee-out">AWS fee, outbound ($)</label></td><td><input id="wa-fee-out" type="number" step="0.001" value={presets.whatsapp.awsOutbound} /></td></tr>
+        <tr><td><label for="wa-meta-tpl">Meta fee per template ($)</label></td><td><input id="wa-meta-tpl" type="number" step="0.0001" value="0" /></td><td class="hint">Depends on the recipient's country and the template category; see AWS's Meta fee table.</td></tr>
       </table>
       <p class="hint">AWS charges its message fee on every message, and Meta's fee on template messages; replies inside the customer service window carry no Meta fee. <a href="https://aws.amazon.com/end-user-messaging/pricing/">End User Messaging pricing</a> · <a href="https://docs.aws.amazon.com/social-messaging/latest/userguide/billing.html">billing</a></p>
     </section>
@@ -71,18 +72,18 @@ const first = presets.flows[presetNames[0]];
     <section>
       <h2>Bedrock Guardrails</h2>
       <table>
-        <tr><td>Checks per model call</td><td><input id="gr-checks" type="number" min="0" step="1" value="2" /></td><td class="hint">One on the input, one on the output; 0 if the stack runs without a guardrail.</td></tr>
-        <tr><td>Text units per check</td><td><input id="gr-units" type="number" min="0" step="0.1" value={first.guardrailUnits} /></td><td class="hint">A text unit is up to 1,000 characters. The guardrail reads the messages' text, not the system prompt, the tool definitions or tool results, so this grows with the conversation's text only. The preset estimates it from its conversation.</td></tr>
-        <tr><td>Price per 1,000 text units ($)</td><td><input id="gr-price" type="number" step="0.01" value={presets.guardrails.price} /></td><td class="hint">SMART's stack guardrail: content filters ($0.15) and sensitive-information filters ($0.10).</td></tr>
+        <tr><td><label for="gr-checks">Checks per model call</label></td><td><input id="gr-checks" type="number" min="0" step="1" value="2" /></td><td class="hint">One on the input, one on the output; 0 if the stack runs without a guardrail.</td></tr>
+        <tr><td><label for="gr-units">Text units per check</label></td><td><input id="gr-units" type="number" min="0" step="0.1" value={first.guardrailUnits} /></td><td class="hint">A text unit is up to 1,000 characters. The guardrail reads the messages' text, not the system prompt, the tool definitions or tool results, so this grows with the conversation's text only. The preset estimates it from its conversation.</td></tr>
+        <tr><td><label for="gr-price">Price per 1,000 text units ($)</label></td><td><input id="gr-price" type="number" step="0.01" value={presets.guardrails.price} /></td><td class="hint">SMART's stack guardrail: content filters ($0.15) and sensitive-information filters ($0.10).</td></tr>
       </table>
     </section>
 
     <section>
       <h2>Everything else</h2>
       <table>
-        <tr><td>AgentCore Runtime ($)</td><td><input id="rt" type="number" step="0.0001" value={presets.other.runtime} /></td><td class="hint">CPU is billed only while the agent processes, not while it waits for the model; memory for the session's lifetime. Estimate, not measured.</td></tr>
-        <tr><td>CloudWatch Logs ($)</td><td><input id="cw" type="number" step="0.0001" value={presets.other.cloudwatch} /></td><td class="hint">Ingestion, 30 days of storage and PII masking. Estimate, not measured.</td></tr>
-        <tr><td>Lambda, DynamoDB and the rest ($)</td><td><input id="misc" type="number" step="0.0001" value={presets.other.misc} /></td><td class="hint">Webhook and notification Lambdas, the state table, SNS and SQS. Estimate, not measured.</td></tr>
+        <tr><td><label for="rt">AgentCore Runtime ($)</label></td><td><input id="rt" type="number" step="0.0001" value={presets.other.runtime} /></td><td class="hint">CPU is billed only while the agent processes, not while it waits for the model; memory for the session's lifetime. Estimate, not measured.</td></tr>
+        <tr><td><label for="cw">CloudWatch Logs ($)</label></td><td><input id="cw" type="number" step="0.0001" value={presets.other.cloudwatch} /></td><td class="hint">Ingestion, 30 days of storage and PII masking. Estimate, not measured.</td></tr>
+        <tr><td><label for="misc">Lambda, DynamoDB and the rest ($)</label></td><td><input id="misc" type="number" step="0.0001" value={presets.other.misc} /></td><td class="hint">Webhook and notification Lambdas, the state table, SNS and SQS. Estimate, not measured.</td></tr>
       </table>
       <p class="hint">Not included: monthly costs that do not grow with conversations (KMS keys, secrets, the admin console), AgentCore Memory, X-Ray spans, and data transfer.</p>
     </section>
@@ -159,9 +160,10 @@ const first = presets.flows[presetNames[0]];
     .hint { font-size: var(--sl-text-sm); color: var(--sl-color-gray-3); }
     .presets { display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0.75rem 0; }
     .preset { padding: 0.25rem 0.75rem; border: 1px solid var(--sl-color-accent); border-radius: 0.25rem; background: transparent; color: var(--sl-color-text); cursor: pointer; }
-    .preset.selected { background: var(--sl-color-accent); color: var(--sl-color-black); }
+    .preset.selected { background: var(--sl-color-text-accent); border-color: var(--sl-color-text-accent); color: var(--sl-color-black); }
     .preset:disabled { cursor: default; opacity: 0.6; }
     .preset.selected:disabled { opacity: 1; }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .total .sum td { font-weight: bold; border-top: 2px solid var(--sl-color-accent); }
   </style>
 </StarlightPage>
