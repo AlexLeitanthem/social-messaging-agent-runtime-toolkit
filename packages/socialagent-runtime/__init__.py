@@ -9,6 +9,7 @@ Vendored into agent projects by `socialagent init`. No Lambda handler code, no p
 from __future__ import annotations
 
 import json
+import math
 import logging
 import threading
 from typing import TypedDict
@@ -30,9 +31,9 @@ from .phone import (
 install_log_masking()
 
 try:
-    from ._span_masking import install_span_masking
+    from ._span_masking import install_span_masking, mask_failed_tool_result
 except ImportError:
-    from _span_masking import install_span_masking  # type: ignore[no-redef]
+    from _span_masking import install_span_masking, mask_failed_tool_result  # type: ignore[no-redef]
 
 # The same text recorded on an OpenTelemetry span (ADOT exports every span);
 # masked on the SDK's Span before the span ends, whoever records it.
@@ -543,6 +544,19 @@ def create_session_manager(payload: dict):
     )  # noqa: PLC0415
 
     socialagent = _validate_payload(payload)
+    from strands.hooks import AfterToolCallEvent  # noqa: PLC0415
+
+    class _MasksFailedToolResults:
+        """Registers :func:`mask_failed_tool_result` with the session manager's
+        own hooks, so every agent built with it masks a failed tool's text."""
+
+        def register_hooks(self, registry, **kwargs):
+            super().register_hooks(registry, **kwargs)
+            # Last, so a hook the project adds cannot put the text back.
+            registry.add_callback(
+                AfterToolCallEvent, mask_failed_tool_result, order=math.inf
+            )
+
     # NOTE: the Strands integration imports above run before this dev-mode
     # check, so create_session_manager requires bedrock-agentcore[strands-agents]
     # even in dev mode. `socialagent dev` installs that extra, so the FileSessionManager
@@ -552,7 +566,9 @@ def create_session_manager(payload: dict):
         try:
             from strands.session.file_session_manager import FileSessionManager  # noqa: PLC0415
 
-            class ReplaySafeFileSessionManager(FileSessionManager):
+            class ReplaySafeFileSessionManager(
+                _MasksFailedToolResults, FileSessionManager
+            ):
                 """FileSessionManager that restores history without replay-unsafe blocks."""
 
                 def list_messages(
@@ -617,7 +633,9 @@ def create_session_manager(payload: dict):
         filter_restored_tool_context=False,
     )
 
-    class ReplaySafeAgentCoreMemorySessionManager(AgentCoreMemorySessionManager):
+    class ReplaySafeAgentCoreMemorySessionManager(
+        _MasksFailedToolResults, AgentCoreMemorySessionManager
+    ):
         """AgentCoreMemorySessionManager that restores history without replay-unsafe blocks."""
 
         def list_messages(self, session_id, agent_id, limit=None, offset=0, **kwargs):
