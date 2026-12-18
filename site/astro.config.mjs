@@ -3,6 +3,7 @@ import { defineConfig } from "astro/config";
 import starlight from "@astrojs/starlight";
 import starlightLinksValidator from "starlight-links-validator";
 import mermaid from "astro-mermaid";
+import { sidebar } from "./sidebar.mjs";
 
 // SITE_URL and SITE_BASE build a preview hosted elsewhere; scripts/prepare-content.mjs
 // reads SITE_BASE too, so the page links match.
@@ -31,31 +32,7 @@ export default defineConfig({
       ],
       // Fails the build on a broken internal link or anchor.
       plugins: [starlightLinksValidator()],
-      sidebar: [
-        {
-          label: "Start here",
-          items: ["getting-started", "architecture", "building-with-socialagent", "local-dev"],
-        },
-        {
-          label: "Guides",
-          items: [
-            "agent-integration",
-            "notifications",
-            "templates",
-            "events-scheduling",
-            "media",
-            "state",
-            "message-buffering",
-            "admin-console",
-          ],
-        },
-        { label: "Reference", items: ["configuration", { label: "Cost calculator", link: "/cost-calculator/" }, "c4-diagrams"] },
-        { label: "Security", items: ["threat-model", "data-flows"] },
-        {
-          label: "Decisions",
-          items: ["architecture-decisions", { label: "Architecture Decision Records", items: [{ autogenerate: { directory: "adr" } }] }],
-        },
-      ],
+      sidebar,
     }),
   ],
 });
