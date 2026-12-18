@@ -23,6 +23,10 @@ account root, defers to IAM, so the role, which must be in the stack's account,
 also needs kms:Encrypt on the key in its IAM policy. That policy can require the
 encryption context socialagent:purpose=recipient-grant, which every mint sends.
 
+Each invoke names the stack's memory id, outputs.memory_id, as the webhook's do.
+The test conversations are kept in the stack's AgentCore Memory under the test
+phone.
+
 Usage:
     cd projects/<your-bot>
     AWS_PROFILE=<profile> python ../../scripts/e2e_test.py
@@ -72,7 +76,20 @@ def grant_minter(config: dict, kms_client=None) -> Callable[[], str]:
     return lambda: mint_grant(PHONE, source="conversation", key_arn=key_arn, kms_client=kms_client)
 
 
-def invoke(client, runtime_arn: str, prompt: str, session_id: str, memory_id: str = "__socialagent_dev__", *, mint: Callable[[], str]) -> str:
+def stack_memory_id(config: dict) -> str:
+    """The stack's memory id; exits first without one.
+
+    The turns use the stack's AgentCore Memory, as the webhook's do.
+    """
+    memory_id = (config.get("outputs") or {}).get("memory_id", "")
+    if not memory_id:
+        print(f"{FAIL} No memory id: outputs.memory_id is empty")
+        print("  Run: socialagent config sync --env <env>")
+        sys.exit(1)
+    return memory_id
+
+
+def invoke(client, runtime_arn: str, prompt: str, session_id: str, memory_id: str, *, mint: Callable[[], str]) -> str:
     ts = int(time.time())
     payload = {
         "prompt": prompt,
@@ -181,7 +198,7 @@ def main():
 
     config = load_config(args.env)
     arn = config["outputs"]["runtime_arn"]
-    memory_id = config["outputs"].get("memory_id", "__socialagent_dev__")
+    memory_id = stack_memory_id(config)
     project = config.get("project", "?")
     env = config.get("environment", args.env)
 
