@@ -7,6 +7,20 @@
 // in that file and on the page.
 import StarlightPage from "@astrojs/starlight/components/StarlightPage.astro";
 import presets from "../data/cost-presets.json";
+import { fetchPrices, mergePrices } from "../prices.js";
+
+// Prices are read from the AWS Price List when the site is built. If that fails (no
+// network, a renamed SKU), the page uses the committed prices and says so.
+let live = null;
+try {
+  live = await fetchPrices(presets);
+  if (live.missing.length) console.warn(`cost calculator: not in the Price List, using committed prices: ${live.missing.join(", ")}`);
+} catch (err) {
+  console.warn(`cost calculator: could not read the AWS Price List, using committed prices: ${err.message}`);
+}
+const prices = mergePrices(presets, live);
+const fromPriceList = live !== null && live.missing.length === 0;
+const pricesDate = live !== null ? new Date().toISOString().slice(0, 10) : presets.pricesCheckedOn;
 
 const presetNames = Object.keys(presets.flows);
 const first = presets.flows[presetNames[0]];
@@ -16,7 +30,17 @@ const first = presets.flows[presetNames[0]];
   <p>
     An estimate of what one WhatsApp conversation costs on a SMART stack, at public on-demand prices in us-east-1.
     Pick a preset measured on a SMART blueprint, or enter your own agent's figures; every number recomputes.
-    Prices were checked on {presets.pricesCheckedOn}; check them on the linked pricing pages before you quote them.
+    {fromPriceList
+      ? `Prices were read from the AWS Price List on ${pricesDate}, when this page was built.`
+      : live !== null
+        ? `Prices were read from the AWS Price List on ${pricesDate}; the ones it no longer lists are from ${presets.pricesCheckedOn}.`
+        : `Prices were checked on ${presets.pricesCheckedOn}.`}{" "}
+    Check them on the linked pricing pages before you quote them.
+  </p>
+  <p>
+    <button type="button" id="refresh-prices">Read current prices from AWS</button>
+    <span class="hint">Downloads about 3 MB of AWS price files.</span>
+    <span id="price-status" class="hint" role="status"></span>
   </p>
 
   <div class="calc">
@@ -44,14 +68,14 @@ const first = presets.flows[presetNames[0]];
       <h2>Model</h2>
       <label for="model" class="sr-only">Model</label>
       <select id="model">
-        {presets.models.map((m, i) => (
+        {prices.models.map((m, i) => (
           <option value={`${m.input},${m.output}`} selected={i === 0}>{m.label}</option>
         ))}
         <option value="">Another model: enter its prices</option>
       </select>
       <table>
-        <tr><td><label for="price-in">Input price ($ per 1M tokens)</label></td><td><input id="price-in" type="number" step="0.01" value={presets.models[0].input} /></td></tr>
-        <tr><td><label for="price-out">Output price ($ per 1M tokens)</label></td><td><input id="price-out" type="number" step="0.01" value={presets.models[0].output} /></td></tr>
+        <tr><td><label for="price-in">Input price ($ per 1M tokens)</label></td><td><input id="price-in" type="number" step="0.01" value={prices.models[0].input} /></td></tr>
+        <tr><td><label for="price-out">Output price ($ per 1M tokens)</label></td><td><input id="price-out" type="number" step="0.01" value={prices.models[0].output} /></td></tr>
       </table>
       <p class="hint">The presets were measured with {presets.measuredModel}. Another model splits text into a different number of tokens, so its counts differ too. <a href="https://aws.amazon.com/bedrock/pricing/">Bedrock pricing</a></p>
     </section>
@@ -62,8 +86,8 @@ const first = presets.flows[presetNames[0]];
         <tr><td><label for="wa-in">Messages from the user</label></td><td><input id="wa-in" type="number" min="0" step="1" value={first.inbound} /></td><td class="hint">The preset counts one per user turn.</td></tr>
         <tr><td><label for="wa-out">Replies inside the 24-hour window</label></td><td><input id="wa-out" type="number" min="0" step="1" value={first.outbound} /></td><td class="hint">SMART may split a long reply or send interactive messages separately.</td></tr>
         <tr><td><label for="wa-tpl">Template messages</label></td><td><input id="wa-tpl" type="number" min="0" step="1" value="0" /></td><td class="hint">Reminders and other messages outside the window.</td></tr>
-        <tr><td><label for="wa-fee-in">AWS fee, inbound ($)</label></td><td><input id="wa-fee-in" type="number" step="0.001" value={presets.whatsapp.awsInbound} /></td></tr>
-        <tr><td><label for="wa-fee-out">AWS fee, outbound ($)</label></td><td><input id="wa-fee-out" type="number" step="0.001" value={presets.whatsapp.awsOutbound} /></td></tr>
+        <tr><td><label for="wa-fee-in">AWS fee, inbound ($)</label></td><td><input id="wa-fee-in" type="number" step="0.001" value={presets.whatsapp.awsInbound} /></td><td class="hint">Not in the AWS Price List; from the pricing page on {presets.pricesCheckedOn}.</td></tr>
+        <tr><td><label for="wa-fee-out">AWS fee, outbound ($)</label></td><td><input id="wa-fee-out" type="number" step="0.001" value={prices.awsOutbound} /></td></tr>
         <tr><td><label for="wa-meta-tpl">Meta fee per template ($)</label></td><td><input id="wa-meta-tpl" type="number" step="0.0001" value="0" /></td><td class="hint">Depends on the recipient's country and the template category; see AWS's Meta fee table.</td></tr>
       </table>
       <p class="hint">AWS charges its message fee on every message, and Meta's fee on template messages; replies inside the customer service window carry no Meta fee. <a href="https://aws.amazon.com/end-user-messaging/pricing/">End User Messaging pricing</a> · <a href="https://docs.aws.amazon.com/social-messaging/latest/userguide/billing.html">billing</a></p>
@@ -74,7 +98,7 @@ const first = presets.flows[presetNames[0]];
       <table>
         <tr><td><label for="gr-checks">Checks per model call</label></td><td><input id="gr-checks" type="number" min="0" step="1" value="2" /></td><td class="hint">One on the input, one on the output; 0 if the stack runs without a guardrail.</td></tr>
         <tr><td><label for="gr-units">Text units per check</label></td><td><input id="gr-units" type="number" min="0" step="0.1" value={first.guardrailUnits} /></td><td class="hint">A text unit is up to 1,000 characters. The guardrail reads the messages' text, not the system prompt, the tool definitions or tool results, so this grows with the conversation's text only. The preset estimates it from its conversation.</td></tr>
-        <tr><td><label for="gr-price">Price per 1,000 text units ($)</label></td><td><input id="gr-price" type="number" step="0.01" value={presets.guardrails.price} /></td><td class="hint">SMART's stack guardrail: content filters ($0.15) and sensitive-information filters ($0.10).</td></tr>
+        <tr><td><label for="gr-price">Price per 1,000 text units ($)</label></td><td><input id="gr-price" type="number" step="0.01" value={prices.guardrailPrice} /></td><td class="hint">SMART's stack guardrail: content filters ($0.15) and sensitive-information filters ($0.10).</td></tr>
       </table>
     </section>
 
@@ -85,7 +109,7 @@ const first = presets.flows[presetNames[0]];
         <tr><td><label for="cw">CloudWatch Logs ($)</label></td><td><input id="cw" type="number" step="0.0001" value={presets.other.cloudwatch} /></td><td class="hint">Ingestion, 30 days of storage and PII masking. Estimate, not measured.</td></tr>
         <tr><td><label for="misc">Lambda, DynamoDB and the rest ($)</label></td><td><input id="misc" type="number" step="0.0001" value={presets.other.misc} /></td><td class="hint">Webhook and notification Lambdas, the state table, SNS and SQS. Estimate, not measured.</td></tr>
       </table>
-      <p class="hint">Not included: monthly costs that do not grow with conversations (KMS keys, secrets, the admin console), AgentCore Memory, X-Ray spans, and data transfer.</p>
+      <p class="hint">Not included: monthly costs that do not grow with conversations (KMS keys, secrets, the admin console), AgentCore Memory, X-Ray spans, data transfer, and the features these conversations did not use: Amazon Transcribe for voice notes, Amazon Polly for voice replies, generated images, and the webhook's image and PDF descriptions.</p>
     </section>
 
     <section class="total">
@@ -153,6 +177,45 @@ const first = presets.flows[presetNames[0]];
     render();
   </script>
 
+  <script>
+    // The "Read current prices" button: the same Price List read as the build, run in
+    // the browser, so a reader can price with today's figures without a new deploy.
+    import presets from "../data/cost-presets.json";
+    import { fetchPrices } from "../prices.js";
+
+    const $ = (id) => document.getElementById(id);
+    const button = $("refresh-prices");
+    const status = $("price-status");
+    const set = (id, value) => {
+      if (value === null) return;
+      $(id).value = value;
+      $(id).dispatchEvent(new Event("input", { bubbles: true }));
+    };
+
+    button.addEventListener("click", async () => {
+      button.disabled = true;
+      status.textContent = "Reading the AWS Price List…";
+      try {
+        const live = await fetchPrices(presets);
+        const select = $("model");
+        live.models.forEach((m, i) => {
+          if (m.input !== null && m.output !== null) select.options[i].value = `${m.input},${m.output}`;
+        });
+        if (select.value) select.dispatchEvent(new Event("change"));
+        set("wa-fee-out", live.awsOutbound);
+        set("gr-price", live.guardrailPrice);
+        const today = new Date().toISOString().slice(0, 10);
+        status.textContent = live.missing.length
+          ? `Read on ${today}. Not in the Price List, so kept as they were: ${live.missing.join(", ")}.`
+          : `Read from the AWS Price List on ${today}.`;
+      } catch (err) {
+        status.textContent = `Could not read the AWS Price List (${err.message}); the prices above are unchanged.`;
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+
   <style>
     .calc table { width: 100%; }
     .calc input, .calc select { width: 8rem; }
@@ -163,6 +226,8 @@ const first = presets.flows[presetNames[0]];
     .preset.selected { background: var(--sl-color-text-accent); border-color: var(--sl-color-text-accent); color: var(--sl-color-black); }
     .preset:disabled { cursor: default; opacity: 0.6; }
     .preset.selected:disabled { opacity: 1; }
+    #refresh-prices { padding: 0.25rem 0.75rem; border: 1px solid var(--sl-color-accent); border-radius: 0.25rem; background: transparent; color: var(--sl-color-text); cursor: pointer; }
+    #refresh-prices:disabled { cursor: progress; }
     .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
     .total .sum td { font-weight: bold; border-top: 2px solid var(--sl-color-accent); }
   </style>
