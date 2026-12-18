@@ -11,6 +11,7 @@ All notable changes to SMART, the Social Messaging Agent Runtime Toolkit, are re
 ### Fixed
 
 - The appointment-scheduler blueprint's `book_visit` answers that the visit is booked without a reminder when the reminder cannot be scheduled (the user is at the schedule cap, or the cap cannot be checked), instead of raising after the booking is already saved. It also cancels a reminder left from an earlier booking, so it cannot announce the old slot.
+- `scheduler.schedule` raises `ScheduleLimitExceeded` when the runtime cannot build its EventBridge Scheduler client to count the user's schedules, as it already did when the listing failed, instead of letting that error escape as its own type. Nothing was created in either case.
 
 ## [2026.12.0] - 2026-12-01
 
