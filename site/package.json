@@ -19,5 +19,8 @@
     "mermaid": "12.3.0",
     "sharp": "0.35.5",
     "starlight-links-validator": "0.27.0"
+  },
+  "overrides": {
+    "css-what": "8.1.0"
   }
 }
