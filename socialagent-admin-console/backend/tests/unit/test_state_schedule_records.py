@@ -1,15 +1,7 @@
 # Copyright Amazon.com, Inc. or its affiliates. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 
-"""The state views leave out the scheduler's firing records.
-
-With the state table on, the scheduler and notification Lambdas write one
-record per scheduled firing under a partition key of its own, ``_schedule#``
-and a hash of the schedule id (``FiringRecord`` in
-``src/socialagent/handlers/scheduled.py``). Those rows belong to no user, so
-neither the stack's State tab nor the global State page lists them or counts
-their partition as a user.
-"""
+"""Neither State view lists internal records or counts their partitions as users."""
 
 import json
 
@@ -22,7 +14,15 @@ from moto import mock_aws
 
 TABLE = "bot-dev-state"
 PHONE = "+15555550100"
-SCHEDULE_PK = "_schedule#3f2a9c1d"
+INTERNAL_KEYS = [
+    ("_schedule#3f2a9c1d", "firing#2026-11-04T09:00:00Z"),
+    ("_ratelimit#3f2a9c1d", "counter"),
+    ("_schedlock#3f2a9c1d", "lease"),
+    ("_inbound#3f2a9c1d", "last"),
+    ("_other", "internal"),
+    (f"buf#{PHONE}", "meta"),
+    (f"buf#{PHONE}", "message#1"),
+]
 
 
 @pytest.fixture
@@ -44,12 +44,8 @@ def state_routes(monkeypatch):
         )
         table = boto3.resource("dynamodb", region_name="us-east-1").Table(TABLE)
         table.put_item(Item={"pk": PHONE, "sk": "counter#visits", "data": json.dumps(3), "ttl": 0})
-        table.put_item(Item={
-            "pk": SCHEDULE_PK,
-            "sk": "firing#2026-11-04T09:00:00Z",
-            "data": json.dumps(True),
-            "ttl": 1762419600,
-        })
+        for pk, sk in INTERNAL_KEYS:
+            table.put_item(Item={"pk": pk, "sk": sk, "data": json.dumps(True), "ttl": 1762419600})
         yield state
 
 
@@ -58,12 +54,12 @@ def _body(resp) -> list:
     return json.loads(resp["body"])
 
 
-def test_stack_state_leaves_out_firing_records(state_routes):
+def test_stack_state_leaves_out_internal_records(state_routes):
     entries = _body(state_routes.handle_get_state({"id": "bot-dev"}, {}))
     assert entries == [{"phone": PHONE, "key": "counter#visits", "value": 3, "ttl": 0}]
 
 
-def test_global_state_leaves_out_firing_records(state_routes):
+def test_global_state_leaves_out_internal_records(state_routes):
     entries = _body(state_routes.handle_list_all_state({}, {}))
     assert entries == [{"phone": PHONE, "key": "counter#visits", "value": 3, "ttl": 0, "stack": "bot-dev"}]
     assert {entry["phone"] for entry in entries} == {PHONE}
